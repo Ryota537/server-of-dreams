@@ -329,8 +329,12 @@ class MultiLiveHubHandler:
         room._lot_music_sent = False
         room._exit_all_sent = False
         self.registry.broadcast_to_room(room, "OnReadyGroup", False)
-        self.registry.broadcast_to_room(room, "OnGoGame", None)
-        logger.info("room %s: decided the roster -> OnGoGame", room.hall_id)
+        is_team_challenge = (room.hall_type == 21) or (room.live_setting_master_id == 21)
+        if not is_team_challenge:
+            self.registry.broadcast_to_room(room, "OnGoGame", None)
+            logger.info("room %s: decided the roster -> OnGoGame", room.hall_id)
+        else:
+            logger.info("room %s: decided the roster (team challenge) -> OnReadyGroup", room.hall_id)
 
     def ready_for_decide_member(self, session: HubSession, args):
         room = self._room(session)
@@ -546,6 +550,7 @@ class MultiLiveHubHandler:
             return HubError(GRPC_UNKNOWN, "not in a room")
         session.score = p["score"]
         session.clear_lamp = p["clear_lamp"]
+        session.max_combo = p["max_combo"]
         session.is_exit_game = True
         session.status = D.MultiLiveUserStatus.ExitGame
         session.is_ready_decide_member = False
@@ -595,16 +600,38 @@ class MultiLiveHubHandler:
         is_team_challenge = (room.hall_type == 21) or (
             room.live_setting_master_id == 21
         )
-        event_name = (
-            "OnExitAllGamesForTeamChallenge" if is_team_challenge else "OnExitAllGames"
-        )
-        # Client signature: OnExitAllGames(int[] mvpMemberIds, MultiLiveFetchUsersResult multiLiveFetchUsersResult)
-        self.registry.broadcast_to_room(room, event_name, [mvp_ids, fetch_result])
+        if is_team_challenge:
+            event_name = "OnExitAllGamesForTeamChallenge"
+            if room.team_challenge_goal_type == 1:
+                actual_val = sum(s.score for _mid, s in room.active_sessions())
+            elif room.team_challenge_goal_type == 2:
+                actual_val = sum(s.max_combo for _mid, s in room.active_sessions())
+            elif room.team_challenge_goal_type == 3:
+                actual_val = sum(
+                    2 if s.score > 0 else 0 for _mid, s in room.active_sessions()
+                )
+            else:
+                actual_val = sum(s.score for _mid, s in room.active_sessions())
+
+            is_cleared = actual_val >= room.team_challenge_goal_value
+            room.team_challenge_is_cleared = is_cleared
+            lotted_goal = room.team_challenge_lotted_goal or D.team_challenge_goal_lot_result(
+                room.team_challenge_master_id or 10101, room.team_challenge_goal_value
+            )
+            tc_result = D.team_challenge_result(lotted_goal, is_cleared, actual_val)
+            self.registry.broadcast_to_room(
+                room, event_name, [mvp_ids, fetch_result, tc_result]
+            )
+        else:
+            event_name = "OnExitAllGames"
+            # Client signature: OnExitAllGames(int[] mvpMemberIds, MultiLiveFetchUsersResult multiLiveFetchUsersResult)
+            self.registry.broadcast_to_room(room, event_name, [mvp_ids, fetch_result])
         logger.info(
-            "room %s: final results shown (mvp: %s, users: %d)",
+            "room %s: final results shown (mvp: %s, users: %d, tc=%s)",
             room.hall_id,
             mvp_ids,
             len(fetch_result[1]) if len(fetch_result) > 1 else 0,
+            is_team_challenge,
         )
 
     def entry_final_result(self, session: HubSession, args):
@@ -631,6 +658,12 @@ class MultiLiveHubHandler:
         room.multi_live_id = 0
         room._go_game_sent = False
         room._lot_music_sent = False
+        room.team_challenge_difficulty = 0
+        room.team_challenge_master_id = 0
+        room.team_challenge_goal_type = 0
+        room.team_challenge_goal_value = 0
+        room.team_challenge_lotted_goal = None
+        room.team_challenge_is_cleared = False
 
         # When continuing play, the room becomes private even if it was previously public
         room.is_private = True
@@ -669,11 +702,59 @@ class MultiLiveHubHandler:
         room = self._room(session)
         if room is None:
             return HubError(GRPC_UNKNOWN, "not in a room")
-        difficulty = _scalar(args, 0)
+        difficulty = _scalar(args, 1)
         logger.info(
             "team challenge goal difficulty %s from member %s",
             difficulty,
             session.member_id,
+        )
+        room.team_challenge_difficulty = difficulty
+
+        masters = _get_team_challenge_master()
+        matching = [m for m in masters if m.get("difficulty") == difficulty]
+        if not matching:
+            matching = masters
+
+        if matching:
+            selected = random.choice(matching)
+            min_val = selected.get("goal_min_value", 500000)
+            max_val = selected.get("goal_max_value", 600000)
+            if min_val <= max_val:
+                goal_val = random.randint(min_val, max_val)
+            else:
+                goal_val = min_val
+
+            room.team_challenge_master_id = selected.get("id", 10101)
+            room.team_challenge_goal_type = selected.get("goal_type", 1)
+            room.team_challenge_goal_value = goal_val
+            room.selected_music_id = selected.get("music_master_id", 17)
+        else:
+            room.team_challenge_master_id = 10101
+            room.team_challenge_goal_type = 1
+            room.team_challenge_goal_value = 600000
+            room.selected_music_id = 17
+
+        if not room.multi_live_id:
+            room.multi_live_id = int(time.time() * 1000) % 2_000_000_000
+
+        lotted_goal = D.team_challenge_goal_lot_result(
+            room.team_challenge_master_id, room.team_challenge_goal_value
+        )
+        room.team_challenge_lotted_goal = lotted_goal
+        session_result = D.start_team_challenge_session_result(
+            room.multi_live_id, lotted_goal
+        )
+
+        logger.info(
+            "room %s: team challenge started (masterId=%s, goalType=%s, goalValue=%s, musicId=%s)",
+            room.hall_id,
+            room.team_challenge_master_id,
+            room.team_challenge_goal_type,
+            room.team_challenge_goal_value,
+            room.selected_music_id,
+        )
+        self.registry.broadcast_to_room(
+            room, "OnStartSessionForTeamChallenge", session_result
         )
         return None
 
@@ -683,11 +764,32 @@ class MultiLiveHubHandler:
         room = self._room(session)
         if room is None:
             return HubError(GRPC_UNKNOWN, "not in a room")
+        p = D.read_team_challenge_select_difficulty_and_party(args)
+        session.difficulty = p["difficulty"]
+        if p.get("character") is not None:
+            session.leader_character = p["character"]
+        session.status = D.MultiLiveUserStatus.SelectedDifficulty
+        logger.info(
+            "room %s: member %s selected diff %s & party for team challenge",
+            room.hall_id,
+            session.member_id,
+            p["difficulty"],
+        )
         self.registry.broadcast_to_room(
             room,
             "OnSelectDifficultyAndPartyForTeamChallenge",
             [session.member_id, args],
         )
+
+        active = list(room.active_sessions())
+        all_diff = bool(active) and all(s.difficulty > 0 for _mid, s in active)
+        if all_diff and not getattr(room, "_go_game_sent", False):
+            room._go_game_sent = True
+            logger.info(
+                "room %s: all members selected difficulty (team challenge) -> OnGoGame",
+                room.hall_id,
+            )
+            self.registry.broadcast_to_room(room, "OnGoGame", None)
         return None
 
     # -- helper ------------------------------------------------------------ #
@@ -873,6 +975,35 @@ _COMMON_ROUTES = {
 # --------------------------------------------------------------------------- #
 # Shared helpers
 # --------------------------------------------------------------------------- #
+_TEAM_CHALLENGE_MASTER_CACHE: list[dict] = []
+
+
+def _get_team_challenge_master() -> list[dict]:
+    global _TEAM_CHALLENGE_MASTER_CACHE
+    if _TEAM_CHALLENGE_MASTER_CACHE:
+        return _TEAM_CHALLENGE_MASTER_CACHE
+    try:
+        from helpers.cache import cache
+        if getattr(cache, "team_challenge_master", None):
+            _TEAM_CHALLENGE_MASTER_CACHE = [
+                m.model_dump() if hasattr(m, "model_dump") else m.__dict__
+                for m in cache.team_challenge_master
+            ]
+            return _TEAM_CHALLENGE_MASTER_CACHE
+    except Exception:
+        pass
+    try:
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "_data" / "masterdata" / "TeamChallengeMaster.json"
+        if path.exists():
+            with open(path, "r", encoding="utf-8") as f:
+                _TEAM_CHALLENGE_MASTER_CACHE = json.load(f)
+    except Exception:
+        pass
+    return _TEAM_CHALLENGE_MASTER_CACHE
+
+
 def _apply_profile(session: HubSession, p: dict) -> None:
     """Copy the identity fields a join/create request carries onto the session."""
     name = p.get("user_name")

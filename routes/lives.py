@@ -40,7 +40,7 @@ from helpers.music_unlock import affects_unlocks, apply_unlocks, stella_unlocked
 from helpers.msgpack import fault, read_request, respond
 from helpers.score import verify_score_blocks
 from helpers.stamina import adjust_and_check_stamina
-from helpers.things import present_type
+from helpers.things import grant_things_consolidated, present_type
 from helpers.user_data import build_present, current_user_id, data_object
 from models import *
 from models.database import LiveModel, MusicBookmarkModel, SpRateModel
@@ -530,8 +530,42 @@ async def lives_receive_team_challenge_rewards(
     request: Request, uMultiLiveId: Optional[int] = None
 ):
     app: YumeApp = request.app
-    payload = {}  # no payload
-    return respond([])
+    user_id = current_user_id(request)
+    if not user_id:
+        return respond([])
+
+    # Difficulty to reward item (Constants.Live.TeamChallengeClearRewards):
+    # 1 (Easy): 138101 (浅緑のロゼット)
+    # 2 (Normal): 138102 (淡青のロゼット)
+    # 3 (Hard): 138103 (退紅のロゼット)
+    diff = 1
+    cleared = True
+
+    realtime = getattr(app, "realtime_service", None)
+    if uMultiLiveId and realtime and hasattr(realtime, "registry"):
+        room = realtime.registry.room_by_multi_live_id(uMultiLiveId)
+        if room:
+            diff = room.team_challenge_difficulty or 1
+            if hasattr(room, "team_challenge_is_cleared"):
+                cleared = room.team_challenge_is_cleared
+
+    if not cleared:
+        return respond([])
+
+    REWARDS_BY_DIFF = {
+        1: (138101, 1),
+        2: (138102, 1),
+        3: (138103, 1),
+    }
+    item_id, qty = REWARDS_BY_DIFF.get(diff, (138101, 1))
+
+    async with app.acquire_db() as conn:
+        received = await grant_things_consolidated(
+            conn, user_id, [(ThingTypes.Item, item_id, qty)]
+        )
+
+    present = await build_present(app, user_id, "Item")
+    return respond(received, present=present)
 
 
 # /api/Lives/Retire

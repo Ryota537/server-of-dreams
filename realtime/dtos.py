@@ -28,6 +28,18 @@ class MultiLiveHallType:
     TeamChallenge = 21
 
 
+class TeamChallengeDifficultyTypes:
+    Easy = 1
+    Normal = 2
+    Hard = 3
+
+
+class TeamChallengeGoalTypes:
+    TotalScore = 1
+    TotalCombo = 2
+    TotalStarAct = 3
+
+
 class MultiLiveUserStatus:
     Joined = 0
     SelectedMusic = 1
@@ -218,6 +230,42 @@ def multi_live_fetch_users_result(
     return a
 
 
+def team_challenge_goal_lot_result(
+    team_challenge_master_id: int,
+    goal_value: int,
+) -> list:
+    """``TeamChallengeGoalLotResult`` -- 3 elements: [Key(0)] master id, nil, [Key(2)] goal value."""
+    a = _arr(3)
+    _fill(a, 0, team_challenge_master_id)
+    _fill(a, 1, None)
+    _fill(a, 2, goal_value)
+    return a
+
+
+def start_team_challenge_session_result(
+    multi_live_id: int,
+    lotted_goal: list,
+) -> list:
+    """``StartTeamChallengeSessionResult`` -- 2 elements: [Key(0)] multiLiveId, [Key(1)] lottedGoal."""
+    a = _arr(2)
+    _fill(a, 0, multi_live_id)
+    _fill(a, 1, lotted_goal)
+    return a
+
+
+def team_challenge_result(
+    this_time_goal: list,
+    is_cleared: bool,
+    actual_goal_value: int,
+) -> list:
+    """``TeamChallengeResult`` -- 3 elements: [Key(0)] thisTimeGoal, [Key(1)] isCleared, [Key(2)] actualGoalValue."""
+    a = _arr(3)
+    _fill(a, 0, this_time_goal)
+    _fill(a, 1, is_cleared)
+    _fill(a, 2, actual_goal_value)
+    return a
+
+
 # --------------------------------------------------------------------------- #
 # Argument readers (client -> server)
 # --------------------------------------------------------------------------- #
@@ -334,6 +382,19 @@ def read_notify_circle_member(args) -> dict:
         "main_character_id": _at(args, 0, 0),
         "display_awakening_status": _at(args, 1, False),
         "m_icon_frame_master_id": _at(args, 2, 0),
+    }
+
+
+def read_team_challenge_select_difficulty_and_party(args) -> dict:
+    """``SelectMusicDifficultyAndPartyForTeamChallengeAsync(payload)``."""
+    args = _as_list(args)
+    if len(args) == 1 and isinstance(args[0], (list, tuple)):
+        p = list(args[0])
+    else:
+        p = args
+    return {
+        "character": _at(p, 0, None),
+        "difficulty": _at(p, 1, 0),
     }
 
 
@@ -496,6 +557,8 @@ __all__ = [
     "MultiLiveHallType",
     "MultiLiveJoinErrorCodes",
     "MultiLiveUserStatus",
+    "TeamChallengeDifficultyTypes",
+    "TeamChallengeGoalTypes",
     "circle_activity_log",
     "circle_chat",
     "multi_live_character",
@@ -514,5 +577,9 @@ __all__ = [
     "read_select_difficulty",
     "read_select_music",
     "read_sync_in_game_status",
+    "read_team_challenge_select_difficulty_and_party",
     "read_try_send_chat",
+    "start_team_challenge_session_result",
+    "team_challenge_goal_lot_result",
+    "team_challenge_result",
 ]

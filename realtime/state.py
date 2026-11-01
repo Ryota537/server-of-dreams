@@ -115,6 +115,13 @@ class Room:
         self._go_game_sent: bool = False
         self._lot_music_sent: bool = False
         self._exit_all_sent: bool = False
+        # Team Challenge state
+        self.team_challenge_difficulty: int = 0
+        self.team_challenge_master_id: int = 0
+        self.team_challenge_goal_type: int = 0
+        self.team_challenge_goal_value: int = 0
+        self.team_challenge_lotted_goal: Optional[list] = None
+        self.team_challenge_is_cleared: bool = False
         # When the last connection left, or None while someone is still connected.
         self.empty_since: Optional[float] = None
 
@@ -253,6 +260,7 @@ class HubSession:
         self.difficulty = 0
         self.clear_lamp = 0
         self.score = 0
+        self.max_combo = 0
         self.is_exit_game = False
         self.is_afk = False
         self.is_ready_decide_member = False
@@ -312,6 +320,7 @@ class HubSession:
         self.difficulty = 0
         self.clear_lamp = 0
         self.score = 0
+        self.max_combo = 0
         self.is_exit_game = False
         self.is_afk = False
         self.is_ready_decide_member = False
