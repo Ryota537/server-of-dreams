@@ -466,6 +466,10 @@ async def lives_finish_another_notation_live(request: Request):
     this_rate = round(achievement_rate(payload.base_score_blocks), 4)
     present = []
     async with app.acquire_db() as conn, conn.transaction():
+        user = await conn.fetchrow(get_users(user_id))
+        if user is None:
+            return respond(FinishLiveResult())
+
         # Serialize an account's record writes, including allocation of its next record ID.
         if not payload.is_auto_play:
             await conn.conn.execute(
@@ -506,7 +510,11 @@ async def lives_finish_another_notation_live(request: Request):
                 achievement_rate_result=RateUpdateResult(
                     best_ever=previous_rate,
                     this_time=this_rate,
-                )
+                ),
+                # OnGameResult reads both rate entries whenever RateResult is present.
+                live_rate_result=RateUpdateResult(),
+                total_rate_before=user.playerRate,
+                total_rate_after=user.playerRate,
             ),
             league_rewards=[],
             audition_rewards=[],
