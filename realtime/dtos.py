@@ -234,12 +234,8 @@ def team_challenge_goal_lot_result(
     team_challenge_master_id: int,
     goal_value: int,
 ) -> list:
-    """``TeamChallengeGoalLotResult`` -- 3 elements: [Key(0)] master id, nil, [Key(2)] goal value."""
-    a = _arr(3)
-    _fill(a, 0, team_challenge_master_id)
-    _fill(a, 1, None)
-    _fill(a, 2, goal_value)
-    return a
+    """Keep the nil at key 1 so the client reads the goal value at key 2."""
+    return [team_challenge_master_id, None, goal_value]
 
 
 def start_team_challenge_session_result(

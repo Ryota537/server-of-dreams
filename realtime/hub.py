@@ -986,8 +986,7 @@ def _get_team_challenge_master() -> list[dict]:
         from helpers.cache import cache
         if getattr(cache, "team_challenge_master", None):
             _TEAM_CHALLENGE_MASTER_CACHE = [
-                m.model_dump() if hasattr(m, "model_dump") else m.__dict__
-                for m in cache.team_challenge_master
+                master.model_dump(by_alias=True) for master in cache.team_challenge_master
             ]
             return _TEAM_CHALLENGE_MASTER_CACHE
     except Exception:
