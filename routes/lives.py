@@ -11,6 +11,7 @@ from db.user import (
     get_lives,
     get_partys,
     get_sp_rates,
+    get_user_profiles,
     get_users,
     next_live_id,
     update_live_result,
@@ -469,6 +470,8 @@ async def lives_finish_another_notation_live(request: Request):
         user = await conn.fetchrow(get_users(user_id))
         if user is None:
             return respond(FinishLiveResult())
+        profile = await conn.fetchrow(get_user_profiles(user_id))
+        player_rate = profile.playerRate if profile is not None else 0.0
 
         # Serialize an account's record writes, including allocation of its next record ID.
         if not payload.is_auto_play:
@@ -513,8 +516,8 @@ async def lives_finish_another_notation_live(request: Request):
                 ),
                 # OnGameResult reads both rate entries whenever RateResult is present.
                 live_rate_result=RateUpdateResult(),
-                total_rate_before=user.playerRate,
-                total_rate_after=user.playerRate,
+                total_rate_before=player_rate,
+                total_rate_after=player_rate,
             ),
             league_rewards=[],
             audition_rewards=[],
