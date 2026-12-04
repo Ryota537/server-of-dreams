@@ -29,6 +29,8 @@ _PRESERVATION_TABLES = (
     "boolean NOT NULL DEFAULT false",
     'ALTER TABLE active_live ADD COLUMN IF NOT EXISTS "staminaCost" '
     "bigint NOT NULL DEFAULT 0",
+    'CREATE UNIQUE INDEX IF NOT EXISTS another_notation_user_chart_idx '
+    'ON another_notation ("userId", "anotherNotationMasterId")',
 )
 
 # The realtime StreamingHub channel is a second listener (HTTP/2 + gRPC) that the

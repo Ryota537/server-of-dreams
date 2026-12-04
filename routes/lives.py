@@ -7,6 +7,7 @@ from db.user import (
     create_active_live,
     delete_active_lives,
     get_active_live,
+    get_another_notations,
     get_lives,
     get_partys,
     get_sp_rates,
@@ -15,6 +16,7 @@ from db.user import (
     update_live_result,
     update_player_rate,
     update_sp_rate_point,
+    upsert_another_notation,
     upsert_live,
     upsert_music_bookmark,
     upsert_sp_rate,
@@ -43,7 +45,7 @@ from helpers.stamina import adjust_and_check_stamina
 from helpers.things import present_type
 from helpers.user_data import build_present, current_user_id, data_object
 from models import *
-from models.database import LiveModel, MusicBookmarkModel, SpRateModel
+from models.database import AnotherNotationModel, LiveModel, MusicBookmarkModel, SpRateModel
 
 router = APIRouter(tags=["Lives"])
 
@@ -448,8 +450,72 @@ async def lives_finish_and_validate(request: Request):
 )
 async def lives_finish_another_notation_live(request: Request):
     app: YumeApp = request.app
+    user_id = current_user_id(request)
     payload = await read_request(request, FinishAnotherNotationLivePayload)
-    return respond(FinishLiveResult())
+    if user_id is None or payload is None or not payload.base_score_blocks:
+        return respond(FinishLiveResult())
+    if not verify_score_blocks(payload):
+        return respond(FinishLiveResult(), faults=[fault("InvalidScoreBlockHash")])
+
+    chart_id = payload.another_notation_master_id
+    if not any(chart.id_ == chart_id for chart in cache.another_notation_master):
+        return respond(FinishLiveResult())
+
+    _, is_cleared = play_totals(payload)
+    this_lamp = clear_lamp(is_cleared, payload.base_score_blocks)
+    this_rate = round(achievement_rate(payload.base_score_blocks), 4)
+    present = []
+    async with app.acquire_db() as conn, conn.transaction():
+        # Serialize an account's record writes, including allocation of its next record ID.
+        if not payload.is_auto_play:
+            await conn.conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"another-notation:{user_id}",
+            )
+        records = await conn.fetch(get_another_notations(user_id))
+        previous = next((r for r in records if r.anotherNotationMasterId == chart_id), None)
+        previous_lamp = previous.clearLamp if previous else int(ClearLamps.None_)
+        previous_rate = float(previous.achievementRatePercentRecord or 0) if previous else 0.0
+
+        if payload.is_auto_play:
+            this_rate, this_lamp = previous_rate, previous_lamp
+        is_high_score = this_rate > previous_rate
+        if not payload.is_auto_play and (
+            previous is None or is_high_score or this_lamp > previous_lamp
+        ):
+            best_rate = max(previous_rate, this_rate)
+            record = AnotherNotationModel(
+                userId=user_id,
+                id=previous.id if previous else max((r.id for r in records), default=0) + 1,
+                anotherNotationMasterId=chart_id,
+                clearLamp=max(previous_lamp, this_lamp),
+                rateGrade=rate_grade(best_rate),
+                # MessagePack-CSharp's standard Decimal formatter uses a string.
+                achievementRatePercentRecord=f"{best_rate:.4f}",
+            )
+            await conn.execute(upsert_another_notation(user_id, record.model_dump()))
+            present.append(data_object("AnotherNotation", record))
+
+    return respond(
+        FinishLiveResult(
+            clear_lamp=ClearLamps(this_lamp),
+            before_clear_lamp=ClearLamps(previous_lamp),
+            rate_grade=AchievementRateGrades(rate_grade(this_rate)),
+            is_high_score=is_high_score,
+            rate_result=RateResult(
+                achievement_rate_result=RateUpdateResult(
+                    best_ever=previous_rate,
+                    this_time=this_rate,
+                )
+            ),
+            league_rewards=[],
+            audition_rewards=[],
+            story_event_rewards=[],
+            live_drop_things=[],
+            accessory_auto_sell_convert_things=[],
+        ),
+        present=present,
+    )
 
 
 # /api/Lives/GetCourseCircleRanking/{mMusicCourseId}

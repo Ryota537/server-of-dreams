@@ -13,7 +13,7 @@ are only recoverable as the timing_type spread across those blocks.
 """
 
 from models.enums import AchievementRateGrades, ClearLamps, TimingTypes
-from models import BaseScoreBlock, FinishLivePayload
+from models import BaseScoreBlock, FinishAnotherNotationLivePayload, FinishLivePayload
 
 _RATE_WEIGHT = {
     int(TimingTypes.GOOD): 50.0,
@@ -109,7 +109,9 @@ def achievement_rate(base_score_blocks: list[BaseScoreBlock]) -> float:
     return weighted / total
 
 
-def play_totals(payload: FinishLivePayload) -> tuple[int, bool]:
+def play_totals(
+    payload: FinishLivePayload | FinishAnotherNotationLivePayload,
+) -> tuple[int, bool]:
     """(score, is_cleared), derived from the hash-verified score blocks.
 
     The client submits score=0, max_combo=0, is_cleared=false and judges=null on

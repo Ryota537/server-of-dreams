@@ -2115,7 +2115,12 @@ def upsert_another_notation(user_id: int, row: dict) -> ExecutableQuery:
     ]
     vals = [user_id] + [row.get(k) for k in cols]
     return ExecutableQuery(
-        'INSERT INTO "another_notation" ("userId", "id", "anotherNotationMasterId", "clearLamp", "rateGrade", "achievementRatePercentRecord") VALUES ($1, $2, $3, $4, $5, $6)',
+        'INSERT INTO "another_notation" '
+        '("userId", "id", "anotherNotationMasterId", "clearLamp", "rateGrade", '
+        '"achievementRatePercentRecord") VALUES ($1, $2, $3, $4, $5, $6) '
+        'ON CONFLICT ("userId", "anotherNotationMasterId") DO UPDATE SET '
+        '"clearLamp" = EXCLUDED."clearLamp", "rateGrade" = EXCLUDED."rateGrade", '
+        '"achievementRatePercentRecord" = EXCLUDED."achievementRatePercentRecord"',
         *vals,
     )
 
